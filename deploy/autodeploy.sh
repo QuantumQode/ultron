@@ -58,7 +58,9 @@ if [[ "$(git rev-parse --abbrev-ref HEAD)" != "$BRANCH" ]] || [[ -n "$(git statu
   exit 0
 fi
 git fetch -q origin "$BRANCH"
-current="$(git rev-parse HEAD)"
+# The commit the running bot was built from (what git has checked out may be newer,
+# e.g. after a commit made on the server and pushed)
+current="$(cat "$STATE_DIR/deployed" 2>/dev/null || git rev-parse HEAD)"
 target="$(git rev-parse "origin/$BRANCH")"
 [[ "$current" == "$target" ]] && exit 0
 if [[ "$target" == "$(cat "$STATE_DIR/bad" 2>/dev/null)" ]]; then
@@ -66,7 +68,7 @@ if [[ "$target" == "$(cat "$STATE_DIR/bad" 2>/dev/null)" ]]; then
 fi
 short="${target:0:7}"
 subject="$(git log -1 --format=%s "$target")"
-if ! git merge-base --is-ancestor "$current" "$target"; then
+if ! git merge-base --is-ancestor HEAD "$target"; then
   notify_once "diverged-$target" "Auto-deploy paused: the server has commits that aren't on GitHub's $BRANCH, so it can't fast-forward to $short. Ask Claude to sort it out."
   exit 0
 fi
@@ -133,6 +135,7 @@ git merge -q --ff-only "$target"
 if compose up -d --build 2>&1 && started "$since"; then
   count="$(git rev-list --count "$current..$target")"
   notify "Deployed $short: $subject$([[ "$count" -gt 1 ]] && echo " (+$((count - 1)) earlier commit(s))")"
+  echo "$target" >"$STATE_DIR/deployed"
   rm -f "$STATE_DIR/notified"
   exit 0
 fi
