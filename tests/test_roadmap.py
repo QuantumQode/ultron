@@ -8,6 +8,7 @@ import pytest
 from conftest import CONFIGURED, make_settings
 from fake_notion import FakeNotion
 
+from ultron.errors import UserFacingError
 from ultron.features import accountability, review, roadmap
 from ultron.features.board import apply_changes, read_changes, snapshot, write_board
 from ultron.features.focus import current, resolve
@@ -388,6 +389,47 @@ def test_without_an_active_roadmap_its_section_goes(env):
     env.state.db.execute("UPDATE roadmaps SET status = 'paused'")
     sync_board(env, SAT)
     assert page(env)[1:4] == ["✅ To-do", "Health", "[ ] Call GP"]
+
+
+NEW_GOAL = {
+    **ROADMAP,
+    "project": "Acme career",
+    "title": "🚀 Acme career",
+    "goal": "First role at Acme",
+    "phases": [{**ROADMAP["phases"][0], "stages": [ROADMAP["phases"][0]["stages"][1]]}],
+    "habits": [{"title": "Acme career: study log", "starts": "2026-10-26"}],
+}
+
+
+def test_retiring_a_roadmap_drops_what_is_left_and_the_next_one_takes_its_place(env):
+    s = steps(env.store)
+    env.store.set_status(s["Apply to BlueDot"].id, "done")
+    sync_board(env, SAT)
+    done = roadmap.retire(env.state, "AI career")
+    assert (done.steps_dropped, done.habits_dropped) == (5, 2)
+    assert done.roadmap.status == "done" and roadmap.RoadmapStore(env.state).active() is None
+    s = steps(env.store)
+    assert s["Apply to BlueDot"].status == "done"  # history kept
+    left = [i for i in s.values() if i.status == "dropped"]
+    assert len(left) == 5 and all(i.log_hidden for i in left)  # not flooding 📓 Log
+    habits = [i for i in env.store.all(include_dropped=True) if i.kind == "habit"]
+    assert all(h.status == "dropped" for h in habits)
+    load(env.state, NEW_GOAL)
+    assert roadmap.RoadmapStore(env.state).active().project == "Acme career"
+    sync_board(env, SAT)
+    lines = page(env)
+    assert "🚀 Acme career" in lines and "🚀 AI career" not in lines
+    assert not any("Rewrite LinkedIn headline" in line for line in lines)
+    assert [h.title for h in env.store.all() if h.kind == "habit"] == ["Acme career: study log"]
+    logged = [
+        r[0] for r in env.state.db.execute("SELECT summary FROM activity WHERE kind = 'item'")
+    ]
+    assert "🚀 Roadmap 'AI career' retired: 5 open step(s) and 2 habit(s) dropped" in logged
+
+
+def test_retiring_an_unknown_roadmap_says_which_ones_there_are(env):
+    with pytest.raises(UserFacingError, match="no roadmap called 'Cyber'.*AI career"):
+        roadmap.retire(env.state, "Cyber")
 
 
 # --- elsewhere: ranking, sorting, Schedule ticks ---

@@ -67,6 +67,7 @@ Run from the project root on Windows (PowerShell); on Linux/macOS use `.venv/bin
 * Lint/format: `.\.venv\Scripts\ruff.exe check .` and `.\.venv\Scripts\ruff.exe format .`
 * Create/find the Notion pages: `.\.venv\Scripts\python.exe -m ultron.setup` (safe to re-run; the bot also does it on startup)
 * Load or update a roadmap: `.\.venv\Scripts\python.exe -m ultron.load_roadmap data\roadmaps\<name>.json` (add `--check` to only print it). On the server: `docker exec ultron python -m ultron.load_roadmap data/roadmaps/<name>.json`. Safe to re-run.
+* Retire a roadmap after a change of goal (only one is active at a time): `docker exec ultron python -m ultron.load_roadmap --retire "<project>"`, then load the new one. Done steps stay; open steps and habits are dropped.
 * Read the activity log: `docker exec ultron python -m ultron.log` (today; add `--day 2026-11-04`, `--days 7`, `--kind item`, `--grep workout`, `--full`).
 * Check connections (read-only): `.\.venv\Scripts\python.exe -m ultron.check` (✅ ok / ❌ failed / ⚪ not configured; exit code 1 if anything failed)
 * Deploy (on the server, from `~/ultron`): `git pull && docker compose -f deploy/docker-compose.yml up -d --build`. Logs: `docker logs -f --tail 100 ultron`. Only one copy may run per bot token.

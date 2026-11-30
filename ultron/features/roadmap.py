@@ -27,6 +27,7 @@ from ultron.features.freetime import shape_of, to_min
 from ultron.features.items import Item, ItemStore
 from ultron.features.profile import PlanSettings
 from ultron.features.schedule import Block, PlanStore, fmt_minutes
+from ultron.ops import activity
 from ultron.state import State
 
 NEXT_STEPS = 6  # steps of the current phase shown to the planner
@@ -786,4 +787,59 @@ def load(state: State, data: RoadmapIn) -> Loaded:
         db.execute("ROLLBACK")
         raise
     result.roadmap = RoadmapStore(state).by_project(data.project) or rm
+    return result
+
+
+@dataclass
+class Retired:
+    roadmap: Roadmap
+    steps_dropped: int = 0
+    habits_dropped: int = 0
+
+
+def retire(state: State, project: str) -> Retired:
+    """Finish a roadmap the owner no longer follows (a change of goal): it stops being
+    active, so its section leaves the Board, the planner stops giving it time, and the
+    next roadmap loaded takes its place. Done steps stay in the history; open steps and
+    habits are dropped, kept out of 📓 Log so a week isn't flooded with them."""
+    rs = RoadmapStore(state)
+    rm = rs.by_project(project)
+    if rm is None:
+        names = [r[0] for r in state.db.execute("SELECT project FROM roadmaps ORDER BY id")]
+        raise UserFacingError(
+            f"There's no roadmap called {project!r}. Roadmaps: {', '.join(names) or 'none'}."
+        )
+    stage_ids = {s.id for s in rs.stages(rm.id)}
+    store = ItemStore(state)
+    result = Retired(rm)
+    db = state.db
+    db.execute("BEGIN")
+    try:
+        for i in store.all():
+            if i.status in ("done", "dropped"):
+                continue
+            if i.is_step and i.stage_id in stage_ids:
+                result.steps_dropped += 1
+            elif i.kind == "habit" and i.project == project:
+                result.habits_dropped += 1
+            else:
+                continue
+            store.update(i.id, status="dropped", log_hidden=True)
+        db.execute("UPDATE roadmaps SET status = 'done' WHERE id = ?", (rm.id,))
+        db.execute(
+            "UPDATE projects SET note = ? WHERE name = ?",
+            (f"retired roadmap ({datetime.now(UTC):%d %b %Y})", project),
+        )
+        activity.record(
+            "item",
+            f"🚀 Roadmap '{project}' retired: {result.steps_dropped} open step(s) and "
+            f"{result.habits_dropped} habit(s) dropped",
+            detail={"roadmap_id": rm.id, "project": project},
+            db=db,
+        )
+        db.execute("COMMIT")
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
+    result.roadmap = rs.by_project(project) or rm
     return result
