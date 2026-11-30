@@ -1,0 +1,11 @@
+# Checks GitHub for new commits on main every 5 minutes.
+[Unit]
+Description=Ultron auto-deploy every 5 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=30s
+
+[Install]
+WantedBy=timers.target

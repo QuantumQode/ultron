@@ -1,0 +1,14 @@
+# Runs deploy/autodeploy.sh once; started by ultron-autodeploy.timer.
+# Assumes the repo is at /home/ubuntu/ultron and owned by `ubuntu` (in the docker group).
+# Install: see README § Deploy. Log: journalctl -u ultron-autodeploy
+[Unit]
+Description=Ultron auto-deploy (pull, test-gated, rebuild)
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/ultron
+ExecStart=/home/ubuntu/ultron/deploy/autodeploy.sh
+TimeoutStartSec=15min
