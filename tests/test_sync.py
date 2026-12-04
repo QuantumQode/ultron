@@ -371,3 +371,55 @@ async def test_a_plain_line_typed_between_to_dos_becomes_a_to_do_in_that_spot(en
     assert env.fake.objects[typed]["archived"]  # moved to ✓ Processed…
     assert "get NAS" in env.fake.texts(env.ws.processed_id)
     assert board_tasks(env) == ["[ ] change bedsheets", "[ ] get NAS", "[ ] call builders"]
+
+
+async def test_a_heading_typed_in_to_do_stays_until_something_is_filed_under_it(env):
+    # 3 Dec: a typed heading was merged into a similar project and tidied away
+    env.fake.add_text(env.ws.inbox_id, "paragraph", "change bedsheets")
+    await sync(env)
+    first = env.store.all()[0].board_block_id
+    rich = _to_do("Sam RF")["to_do"]["rich_text"]
+    heading = env.fake.add_block(
+        env.ws.board_id, {"type": "heading_3", "heading_3": {"rich_text": rich}}, after=first
+    )
+
+    report = await sync(env)
+    assert env.llm.calls == 1 and report.sorted_lines == 0  # a heading alone costs nothing
+    assert not env.fake.objects[heading]["archived"]
+
+    env.fake.add_block(env.ws.board_id, _to_do("Pay back Sam"), after=heading)
+    await sync(env)
+    [item] = [i for i in env.store.all() if i.title == "Pay back Sam"]
+    assert (item.project, item.status) == ("Sam RF", "open")
+    assert not env.fake.objects[heading]["archived"]  # it's the project's heading now
+    texts = env.fake.texts(env.ws.board_id)
+    assert texts.count("Sam RF") == 1
+    assert texts.index("Sam RF") == texts.index("[ ] Pay back Sam") - 1
+
+    report = await sync(env, force=True)  # and from now on it's Ultron's like any other
+    assert report.sorted_lines == 0 and report.board_created == 0
+    assert env.fake.texts(env.ws.board_id) == texts
+
+
+def _heading(text):
+    return {"type": "heading_3", "heading_3": {"rich_text": _to_do(text)["to_do"]["rich_text"]}}
+
+
+async def test_a_second_heading_for_the_same_project_is_tidied_away(env):
+    env.fake.add_text(env.ws.inbox_id, "paragraph", "change bedsheets")
+    await sync(env)
+    first = env.store.all()[0].board_block_id
+    kept = env.fake.add_block(env.ws.board_id, _heading("Sam RF"), after=first)
+    env.fake.add_block(env.ws.board_id, _to_do("Pay back Sam"), after=kept)
+    await sync(env)
+
+    last = env.store.all()[-1].board_block_id
+    again = env.fake.add_block(env.ws.board_id, _heading("Sam RF"), after=last)
+    env.fake.add_block(env.ws.board_id, _to_do("Ask Sam for receipt"), after=again)
+    await sync(env)
+    assert not env.fake.objects[kept]["archived"]
+    assert env.fake.objects[again]["archived"]
+    assert "Sam RF" in env.fake.texts(env.ws.processed_id)
+    projects = {i.title: i.project for i in env.store.all()}
+    assert projects["Ask Sam for receipt"] == "Sam RF"
+    assert env.fake.texts(env.ws.board_id).count("Sam RF") == 1

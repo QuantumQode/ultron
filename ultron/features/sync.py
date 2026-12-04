@@ -18,6 +18,7 @@ from ultron.errors import UserFacingError
 from ultron.features import habits, roadmap, watch
 from ultron.features.board import (
     Placed,
+    adopt_headings,
     apply_changes,
     place_typed,
     read_changes,
@@ -42,7 +43,7 @@ from ultron.features.schedule import (
     render,
     write_schedule,
 )
-from ultron.features.sorter import sort_jottings
+from ultron.features.sorter import sort_jottings, typed_heading
 from ultron.integrations import notion
 from ultron.notify import Notifier, Space
 from ultron.ops import activity
@@ -289,6 +290,10 @@ async def _sync(settings, state, guard, notifier, make_llm, client, force, today
     misses.forget_if_edited(fresh)
     parked = misses.parked()
     to_sort = [j for j in fresh if j.block_id not in parked]
+    # A heading typed in ✅ To-do isn't sorted: lines under it are filed in a project with
+    # its words, and it becomes that project's heading once something is filed under it.
+    typed_headings = {j.block_id: name for j in to_sort if (name := typed_heading(j))}
+    to_sort = [j for j in to_sort if j.block_id not in typed_headings]
 
     roadmap.adopt(state, now.date())  # e.g. a to-do for the roadmap added in chat
     plan = roadmap.board_plan(state, now.date())
@@ -329,6 +334,11 @@ async def _sync(settings, state, guard, notifier, make_llm, client, force, today
             report.parked.append(j.text)
         misses.clear([j.block_id for j in covered])
         state.mark_inbox_handled([j.block_id for j in covered])
+    # A typed heading with something now filed under it becomes that project's heading
+    _, spare = adopt_headings(store, typed_headings, covered)
+    if spare:
+        state.mark_inbox_handled(spare)
+        covered += [j for j in fresh if j.block_id in spare]
     # Lines typed on the Board stay where they were typed, as the items they became
     placed = Placed()
     typed_here = [j for j in covered if j.on_board]

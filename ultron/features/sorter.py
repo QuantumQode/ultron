@@ -159,7 +159,8 @@ expanded. Never merge one into an existing item with same_as: if it looks like a
 duplicate, keep it and set `question` to 'Same as "<that item>"?'. If it sits right \
 below a to-do and only adds detail to it (options, a note, a sub-step: "Skyline \
 rooftop" below "see what the Halloween plan is"), make it an update to that to-do with \
-the line as the note, instead of a new item.
+the line as the note, instead of a new item. A tick box line ("[ ] …") is always its own \
+to-do, open unless ticked ("[x] …"), however it's worded.
 - Formatting is inconsistent: typos, shorthand, mixed bullets, missing punctuation. Understand \
 the meaning, not the formatting.
 
@@ -351,9 +352,85 @@ async def sort_jottings(
         item.lines = [n for n in item.lines if n in line_blocks]
     for update in result.updates:
         update.lines = [n for n in update.lines if n in line_blocks]
+    keep_board_boxes(result, jottings, existing or [])
+    keep_board_headings(result, jottings)
     keep_board_groups(result, jottings)
     keep_board_lines(result, jottings, existing or [])
     return SortOutcome(result, line_blocks, uncovered, cost)
+
+
+TICK_BOX = re.compile(r"^\[([ xX])\] ")
+
+
+def typed_box(j: Jotting) -> str | None:
+    """' ' (open) or 'x' (ticked) when the line is a tick box typed on the Board."""
+    match = TICK_BOX.match(j.text.lstrip()) if j.on_board else None
+    return match[1].lower() if match else None
+
+
+def typed_heading(j: Jotting) -> str | None:
+    """The words of a heading the owner typed in ✅ To-do ("### Acme bid" -> "Acme bid").
+    Ultron's own group headings are never read as typed lines, so this is always theirs."""
+    text = j.text.strip()
+    if not j.on_board or j.section != "todo" or "\n" in text or not text.startswith("#"):
+        return None
+    return strip_marker(text) or None
+
+
+def keep_board_boxes(result: SortResult, jottings: list[Jotting], existing: list[str]) -> None:
+    """A tick box typed on the Board is a to-do of its own, never a note on the to-do
+    above it (3 Dec: a typed "[ ] create website…" became a note on the to-do above)."""
+    kept: list[SortedUpdate] = []
+    for update in result.updates:
+        boxes = [n for n in update.lines if typed_box(jottings[n - 1]) is not None]
+        target = existing[update.target - 1] if 1 <= update.target <= len(existing) else ""
+        project = re.search(r"\(project: (.+?)\)", target)
+        for n in boxes:
+            result.items.append(
+                SortedItem(
+                    kind="task",
+                    title=jottings[n - 1].text,  # keep_board_lines makes it their exact words
+                    details=None,
+                    project=project[1] if project else None,
+                    area="Admin",  # keep_board_groups files it under the heading it sits under
+                    due=None,
+                    on_day=False,
+                    status="open",
+                    when=None,
+                    question=None,
+                    same_as=None,
+                    lines=[n],
+                )
+            )
+        update.lines = [n for n in update.lines if n not in boxes]
+        if update.lines or not boxes:
+            kept.append(update)
+    result.updates = kept
+
+
+def keep_board_headings(result: SortResult, jottings: list[Jotting]) -> None:
+    """To-dos typed under a heading the owner typed in ✅ To-do go in a project named with
+    their exact words, never merged into a similar one (3 Dec: "Saj RF" became "Saj")."""
+    names = {p.name for p in result.projects}
+    for item in result.items:
+        where = {
+            (j.heading, j.group, j.on_board, j.section)
+            for j in (jottings[n - 1] for n in item.lines)
+        }
+        if item.kind != "task" or len(where) != 1:
+            continue
+        heading, group, on_board, section = where.pop()
+        if not heading or group or not on_board or section != "todo":
+            continue
+        if not item.fits_heading and not item.question:
+            elsewhere = item.project or item.area
+            if elsewhere and elsewhere != heading:
+                item.question = f'Under "{elsewhere}" instead?'
+        area = next((p.area for p in result.projects if p.name == item.project), item.area)
+        item.project = heading
+        if heading not in names:
+            result.projects.append(SortedProject(name=heading, area=area, note=None))
+            names.add(heading)
 
 
 def keep_board_lines(result: SortResult, jottings: list[Jotting], existing: list[str]) -> None:
@@ -376,6 +453,11 @@ def keep_board_lines(result: SortResult, jottings: list[Jotting], existing: list
         kinds = typed[0].kinds
         if kinds and item.kind not in kinds:
             item.kind = kinds[0]
+        box = typed_box(typed[0]) if len(typed) == 1 else None
+        if box is not None and item.kind == "task":
+            # Open until they tick it, however it's worded (3 Dec: "Bought 2 …" was filed
+            # as done)
+            item.status = "done" if box == "x" else "open"
 
 
 def _title_of(line: str) -> str:

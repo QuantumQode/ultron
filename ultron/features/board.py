@@ -1067,6 +1067,30 @@ def place_typed(
     return placed
 
 
+def adopt_headings(
+    store: ItemStore, headings: dict[str, str], filed: list[Jotting]
+) -> tuple[list[str], list[str]]:
+    """A heading the owner typed in ✅ To-do (`headings`: block id -> its words) becomes
+    the heading of the project filed under it, where they typed it. A heading with nothing
+    filed under it yet is left alone. Returns (adopted, spare): a spare one repeats a
+    project that already has a heading, so it's tidied away like a sorted line."""
+    under = {j.heading for j in filed if j.on_board and not j.group}
+    keys = store.block_keys()
+    adopted: list[str] = []
+    spare: list[str] = []
+    for block_id, name in headings.items():
+        if name not in under:
+            continue
+        key = f"group:todo:project:{name}"
+        if key in keys:
+            spare.append(block_id)
+        else:
+            store.set_block_key(key, block_id)
+            keys[key] = block_id
+            adopted.append(block_id)
+    return adopted, spare
+
+
 # --- the 📓 Log section ---
 
 

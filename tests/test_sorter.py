@@ -8,14 +8,19 @@ import pytest
 from ultron.features.inbox import Jotting
 from ultron.features.sorter import (
     SortedItem,
+    SortedProject,
+    SortedUpdate,
     SortError,
     SortResult,
+    keep_board_boxes,
     keep_board_groups,
+    keep_board_headings,
     keep_board_lines,
     number_jottings,
     parse_when,
     sort_jottings,
     split_point,
+    typed_heading,
 )
 from ultron.ops.guard import CostGuard
 from ultron.state import State
@@ -304,3 +309,93 @@ def test_a_board_line_loses_the_marks_its_block_reads_back_with():
         ("Neon club party", None),
         ("Plan Halloween", "costume"),
     ]
+
+
+# --- tick boxes and headings typed on the Board (2026-12-04) ---
+
+
+def note_on(target, lines=(1,)):
+    return SortedUpdate(
+        target=target,
+        note="x",
+        status=None,
+        due=None,
+        on_day=False,
+        follow_up=None,
+        follow_up_due=None,
+        follow_up_on_day=False,
+        when=None,
+        lines=list(lines),
+    )
+
+
+def test_a_typed_tick_box_is_its_own_to_do_not_a_note_on_the_one_above():
+    # 3 Dec: "[ ] build a free website" below "Set up a business profile" became its note
+    jots = [
+        board_line(
+            "[ ] build a free website",
+            heading="Acme",
+            group="project:Acme",
+            above="Set up a business profile",
+        ),
+        board_line("Skyline rooftop", above="Set up a business profile"),
+    ]
+    r = result(updates=[note_on(1, lines=(1, 2))])
+    existing = ["task: Set up a business profile (project: Acme)"]
+    keep_board_boxes(r, jots, existing)
+    keep_board_groups(r, jots)
+    keep_board_lines(r, jots, existing)
+    [i] = r.items
+    assert (i.kind, i.title, i.project, i.status) == (
+        "task",
+        "build a free website",
+        "Acme",
+        "open",
+    )
+    assert [u.lines for u in r.updates] == [[2]]  # a plain line can still be a note
+
+
+def test_an_update_made_only_of_tick_boxes_is_dropped():
+    r = result(updates=[note_on(1)])
+    keep_board_boxes(r, [board_line("[ ] call the bank")], ["task: Open an account"])
+    assert r.updates == [] and r.items[0].project is None
+
+
+def test_a_typed_tick_box_is_open_until_ticked_however_it_is_worded():
+    # 3 Dec: an unticked "[ ] Bought 2 …" was filed as already done
+    r = result([item(title="Bought 2 bikes", status="done"), item(title="Paid", lines=(2,))])
+    keep_board_lines(r, [board_line("[ ] Bought 2 bikes"), board_line("[x] Paid Sam")], [])
+    assert [i.status for i in r.items] == ["open", "done"]
+
+
+def test_a_plain_typed_line_keeps_the_sorters_status():
+    r = result([item(title="Bought 2 bikes", status="done")])
+    keep_board_lines(r, [board_line("Bought 2 bikes")], [])
+    assert r.items[0].status == "done"
+
+
+def test_a_heading_typed_in_to_do_is_recognised():
+    assert typed_heading(board_line("### Acme bid", section="todo")) == "Acme bid"
+    assert typed_heading(board_line("## Acme bid ", section="todo")) == "Acme bid"
+    assert typed_heading(board_line("Acme bid", section="todo")) is None
+    assert typed_heading(board_line("### Acme bid", section="principles")) is None
+    assert typed_heading(Jotting("i1", "### Acme bid", section="todo")) is None  # Inbox
+
+
+def test_to_dos_under_a_typed_heading_join_a_project_with_its_exact_words():
+    # 3 Dec: lines under a typed "Saj RF"-style heading were merged into a similar project
+    jots = [board_line("[ ] Pay back Sam", heading="Sam RF", section="todo")]
+    r = result(
+        [item(title="Pay back Sam", project="Sam", area="Wealth")],
+        projects=[SortedProject(name="Sam", area="Wealth", note=None)],
+    )
+    keep_board_headings(r, jots)
+    assert r.items[0].project == "Sam RF"
+    assert [(p.name, p.area) for p in r.projects] == [("Sam", "Wealth"), ("Sam RF", "Wealth")]
+
+
+def test_ultrons_own_group_headings_are_left_to_keep_board_groups():
+    jots = [board_line("x", heading="Acme", group="project:Acme", section="todo")]
+    r = result([item(project="Other")])
+    keep_board_headings(r, jots)
+    assert r.items[0].project == "Other" and r.projects == []
