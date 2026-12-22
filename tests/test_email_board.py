@@ -257,6 +257,24 @@ def test_forwards_match_by_subject(store):
     assert len(store.all()) == 1
 
 
+def test_same_subject_reminders_for_different_dates_stay_separate(store):
+    subject = "Your shift in one week's time"
+    for n, (place, due) in enumerate(
+        [("Acme Hall", "2026-12-25"), ("Oak Centre", "2026-12-26"), ("Oak Centre", "2026-12-28")],
+        start=1,
+    ):
+        shift = found(f"Volunteer shift, {place}", due=due, kind="task")
+        add_email_items(store, [(n, threaded(shift, subject=subject, msg=f"<s{n}@x>"))])
+    assert sorted(i.due for i in store.all()) == ["2026-12-25", "2026-12-26", "2026-12-28"]
+
+
+def test_a_reply_in_the_thread_with_a_new_date_still_merges(store):
+    add_email_items(store, [(1, threaded(found("Viewing at Flat 3", due="2026-10-22")))])
+    moved = found("Viewing at Flat 3", due="2026-10-23")
+    add_email_items(store, [(2, threaded(moved, msg="<b@x>", thread=("<a@x>",)))])
+    assert len(store.all()) == 1
+
+
 def test_two_todos_from_one_email_stay_separate(store):
     result = add_email_items(
         store,

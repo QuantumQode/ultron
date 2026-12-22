@@ -449,6 +449,16 @@ def test_same_as_updates_existing_item_and_counts_moves(env):
     assert item.source_blocks == ("inbox-2",)
 
 
+def test_a_repeat_without_a_date_keeps_the_due_date(env):
+    _, store, _ = env
+    first = task(store, "Complete Acme assessment", due="2026-11-01")
+    ctx = board_context(store)
+    apply_sort(store, outcome([sorted_item("Complete ACME assessment", same_as=1, lines=[2])]), ctx)
+    item = store.get(first.id)
+    assert item.title == "Complete ACME assessment"
+    assert item.due == "2026-11-01" and item.times_moved == 0
+
+
 def test_due_suffix_formats():
     assert board.due_suffix("2026-10-22", TODAY, on_day=True) == " · on Thu"
     assert board.due_suffix("2026-10-20", TODAY, on_day=True) == " · today"

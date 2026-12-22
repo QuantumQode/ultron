@@ -7,6 +7,10 @@ to-do when:
 - it's from the same sender domain and mentions the same amount (a bill and its reminder), or
 - the wording is near-identical (e.g. "Pay council tax" vs "pay the council tax").
 
+Only a thread match survives a different date. Otherwise an email for another date than a
+to-do from an earlier email is a new event (three "Your shift in one week's time" emails
+for three shifts); against the owner's own to-do, the owner's date wins.
+
 To-dos from emails more than a week old get a question instead of a stale due date:
 "(?) From an email on 19 Sep (was due 21 Sep). Still needed?"
 
@@ -105,14 +109,28 @@ def find_match(
     for task in open_tasks:
         if email_id is not None and task.email_id == email_id:
             continue  # two different to-dos from one email stay separate
-        if thread & set((task.thread_ids or "").split()) or same_subject(subject, task.subject_key):
+        if thread & set((task.thread_ids or "").split()):
+            return task  # a reply in the same thread, even if it moves the date
+
+    # Matched more loosely, an email for a different date is a different event: three
+    # "Your shift in one week's time" emails for three shifts, or this month's bill. The
+    # owner's own to-do is the exception: their date wins over the email's.
+    def other_date(task: Item) -> bool:
+        return bool(task.due and found.due and task.due != found.due)
+
+    for task in open_tasks:
+        if email_id is not None and task.email_id == email_id:
+            continue
+        if same_subject(subject, task.subject_key) and not other_date(task):
             return task
     for task in open_tasks:
         if amount and task.source_key == key and amount_key(task.amount) == amount:
-            return task
+            if not other_date(task):
+                return task
     for task in open_tasks:
         if similar(task.title, found.title):
-            return task
+            if not (task.source_key == key and other_date(task)):
+                return task
     return None
 
 

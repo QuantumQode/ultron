@@ -363,6 +363,8 @@ def apply_sort(
             )
         if existing.due and s.due and s.due > existing.due:
             fields["times_moved"] = existing.times_moved + 1  # pushed back again
+        if not s.due:  # a repeat that names no date keeps the deadline it had
+            fields.update(due=existing.due, due_on=existing.due_on)
         fields["details"] = s.details or existing.details
         fields["source_blocks"] = existing.source_blocks + sources
         item = store.update(existing.id, **fields)
