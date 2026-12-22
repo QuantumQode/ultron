@@ -19,7 +19,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from ultron.errors import UserFacingError
-from ultron.features import email_report, focus, habits, history, profile, roadmap
+from ultron.features import catchup, email_report, focus, habits, history, profile, roadmap
 from ultron.features.freetime import LENGTH_GUESSED, Commitment, shape_of, short_note, to_hhmm
 from ultron.features.items import ItemStore
 from ultron.features.ranking import Ranked, rank
@@ -347,6 +347,8 @@ async def nudge(
     tomorrow = (now.date() + timedelta(days=1)).isoformat()
     if not session or session.day != tomorrow or not session.open or session.nudged:
         return False
+    if catchup.is_away(state, now):
+        return False  # no paid draft (or reminder) nobody will read
     session.nudged = True
     _save(state, session)
     if draft is not None:

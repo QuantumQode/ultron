@@ -278,3 +278,51 @@ async def test_a_reply_to_an_older_question_leaves_the_newest_open(settings):
     assert nightly.load(state).priorities == "Gym first"
     assert open_question(state, OWNER, None).topic == "plan_edit"
     state.close()
+
+
+# --- /help and the / menu ---
+
+
+def test_help_lists_every_command_the_bot_answers():
+    from telegram.ext import Application, CommandHandler
+
+    from ultron.bot.format import COMMANDS, HELP
+    from ultron.bot.handlers import register
+
+    app = Application.builder().token("1:fake").build()
+    register(app, SimpleNamespace())
+    answered = {
+        name
+        for handlers in app.handlers.values()
+        for h in handlers
+        if isinstance(h, CommandHandler)
+        for name in h.commands
+    } - {"start"}
+    listed = [name for name, _ in COMMANDS]
+    assert set(listed) == answered and len(listed) == len(set(listed))
+    for name, about in COMMANDS:
+        assert f"/{name} — {about}" in HELP
+        assert name.islower() and 3 <= len(about) <= 256  # Telegram's limits
+
+
+async def test_clear_buttons_skips_gone_cards_and_waits_out_rate_limits(monkeypatch):
+    from telegram.error import BadRequest, RetryAfter
+
+    from ultron.bot import handlers
+
+    async def no_wait(_):
+        pass
+
+    monkeypatch.setattr(handlers.asyncio, "sleep", no_wait)
+    calls = []
+
+    class Bot:
+        async def edit_message_reply_markup(self, chat_id, message_id, reply_markup):
+            calls.append(message_id)
+            if message_id == 2:
+                raise BadRequest("Message is not modified")
+            if message_id == 3 and calls.count(3) == 1:
+                raise RetryAfter(1)
+
+    cleared = await handlers.clear_buttons(Bot(), [(7, 1), (7, 2), (7, 3)])
+    assert cleared == 2 and calls == [1, 2, 3, 3]

@@ -11,7 +11,7 @@ from telegram.ext import Application
 from telegram.request import HTTPXRequest
 
 from ultron.bot.activity_log import LoggedBot
-from ultron.bot.handlers import Deps, register
+from ultron.bot.handlers import Deps, publish_commands, register
 from ultron.bot.notifier import TelegramNotifier
 from ultron.brain.llm import make_client as make_llm_client
 from ultron.config import WEEKDAYS, Settings, get_settings
@@ -114,6 +114,10 @@ async def start(
 ) -> None:
     """Clear what a restart could leave behind, before anything new is asked."""
     await notifier.fresh_start()
+    try:
+        await publish_commands(notifier.bot)  # the / menu; a failure never stops the bot
+    except Exception:  # noqa: BLE001
+        log.exception("Couldn't publish the command menu")
     await on_startup(settings, state, notifier, guard, make_llm)
 
 

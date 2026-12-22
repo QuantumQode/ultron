@@ -5,11 +5,12 @@ import logging
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Message, Update
+from telegram import Bot, BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Message, Update
 from telegram.constants import ChatAction
+from telegram.error import BadRequest, Forbidden, RetryAfter
 from telegram.ext import (
     Application,
     ApplicationHandlerStop,
@@ -22,7 +23,14 @@ from telegram.ext import (
 )
 
 from ultron.bot import activity_log
-from ultron.bot.format import HELP, SPACE_LABELS, format_inbox, format_status, format_usage
+from ultron.bot.format import (
+    COMMANDS,
+    HELP,
+    SPACE_LABELS,
+    format_inbox,
+    format_status,
+    format_usage,
+)
 from ultron.bot.notifier import close_ask, keyboard, open_question, split_message, topic_for
 from ultron.bot.routing import Origin, space_for
 from ultron.brain.chat import chat
@@ -31,6 +39,7 @@ from ultron.errors import UserFacingError
 from ultron.features import (
     accountability,
     brief,
+    catchup,
     focus,
     journal,
     nightly,
@@ -137,6 +146,11 @@ CONFIRM_BUTTONS = InlineKeyboardMarkup(
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await reply(update.effective_message, HELP)
+
+
+async def publish_commands(bot: Bot) -> None:
+    """Put every command in Telegram's / menu (the button by the text box)."""
+    await bot.set_my_commands([BotCommand(name, about) for name, about in COMMANDS])
 
 
 async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -365,6 +379,74 @@ async def brief_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         )
     except UserFacingError as exc:
         await reply(update.effective_message, f"❌ {exc}")
+
+
+async def clear_buttons(bot: Bot, cards: list[tuple[int, int]]) -> int:
+    """Take the buttons off old cards. Already-cleared or deleted ones are skipped."""
+    cleared = 0
+    for chat_id, message_id in cards:
+        for _ in range(2):  # one retry if Telegram asks us to slow down
+            try:
+                await bot.edit_message_reply_markup(chat_id, message_id, reply_markup=None)
+                cleared += 1
+            except RetryAfter as exc:
+                wait = exc.retry_after
+                await asyncio.sleep(wait.total_seconds() if isinstance(wait, timedelta) else wait)
+                continue
+            except (BadRequest, Forbidden):
+                pass  # not modified, too old or gone: nothing to clear
+            break
+        await asyncio.sleep(0.05)
+    return cleared
+
+
+async def catchup_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/catchup [days]: what happened while you were away, then a fresh start."""
+    deps = _deps(context)
+    message = update.effective_message
+    now = datetime.now(deps.settings.zone)
+    arg = (context.args or [""])[0].rstrip("dD")
+    days = int(arg) if arg.isdigit() and int(arg) > 0 else None
+    since = catchup.window_start(deps.state, now, days)
+    report = catchup.build(deps.state, now, since)
+    if report.cards:
+        await reply(message, f"Catching up on {report.days} days…")
+        await clear_buttons(context.bot, report.cards)
+    catchup.mark_done(deps.state, now)
+    await reply(message, catchup.summary_text(report))
+    cards = [catchup.focus_card(report), catchup.drop_card(report), catchup.PLAN_CARD]
+    for card in filter(None, cards):
+        text, choices = card
+        await reply(message, text, keyboard(catchup.TOPIC, choices))
+
+
+async def catchup_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    deps = _deps(context)
+    query = update.callback_query
+    choice = query.data.split(":", 2)[2]
+    now = datetime.now(deps.settings.zone)
+    await query.answer()
+    await query.edit_message_reply_markup(reply_markup=None)
+    if choice == "focus":
+        await reply(query.message, catchup.back_to_default(deps.state, now.date()))
+        _sync_in_background(deps)
+    elif choice == "drop":
+        text = catchup.drop_stale(deps.state, now)
+        await reply(query.message, text, keyboard(catchup.TOPIC, [("undo", "↩️ Undo")]))
+        _sync_in_background(deps)
+    elif choice == "undo":
+        await reply(query.message, catchup.undo_drop(deps.state))
+        _sync_in_background(deps)
+    elif choice == "plan":
+        days, _ = planner.pick_days("", now)
+        await reply(
+            query.message, "Drafting a plan for " + " + ".join(f"{d:%a}" for d in days) + "…"
+        )
+        await make_plan(query.message, deps, days, None)
+    elif choice == "no_plan":
+        await reply(query.message, "OK. /plan whenever you want one.")
+    else:
+        await reply(query.message, "Kept as it is.")
 
 
 async def weekly_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -839,11 +921,13 @@ def register(app: Application, deps: Deps) -> None:
     app.add_handler(CommandHandler("easy", easy_command))
     app.add_handler(CommandHandler("reflect", reflect_command))
     app.add_handler(CommandHandler("done", done_command))
+    app.add_handler(CommandHandler("catchup", catchup_command))
     app.add_handler(CallbackQueryHandler(callout_button, pattern=r"^offer:callout:"))
     app.add_handler(CallbackQueryHandler(checkin_button, pattern=r"^offer:checkin:"))
     app.add_handler(CallbackQueryHandler(weekly_button, pattern=r"^offer:weekly:"))
     app.add_handler(CallbackQueryHandler(suggest_button, pattern=r"^offer:suggest:"))
     app.add_handler(CallbackQueryHandler(brief_button, pattern=r"^offer:brief:"))
+    app.add_handler(CallbackQueryHandler(catchup_button, pattern=r"^offer:catchup:"))
     app.add_handler(CallbackQueryHandler(review_button, pattern=r"^offer:review:"))
     app.add_handler(CallbackQueryHandler(plan_button, pattern=r"^offer:plan:"))
     app.add_handler(CallbackQueryHandler(watch_button, pattern=r"^offer:watch:"))

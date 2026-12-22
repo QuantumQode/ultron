@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
-from ultron.features import focus, nightly
+from ultron.features import catchup, focus, nightly
 from ultron.features.email_report import ICONS, who
 from ultron.features.freetime import to_hhmm
 from ultron.features.items import ItemStore
@@ -141,6 +141,9 @@ async def send_brief(
     now = now or datetime.now(settings.zone)
     if not force and state.get(KEY_LAST) == now.date().isoformat():
         return None
+    away = None if force else catchup.away_for(state, now)
+    if away is not None:
+        return await _send_away(state, notifier, now, away)
     brief = build(state, now)
     async with make_llm() as llm:
         line = await coach_line(llm, guard, settings.model_fast, state, brief)
@@ -151,6 +154,20 @@ async def send_brief(
         brief.text, TOPIC, CHOICES if brief.planned else PLAN_CHOICES, Space.BRIEFS
     )
     return brief
+
+
+async def _send_away(state: State, notifier: Notifier, now: datetime, away: timedelta) -> Brief:
+    """While the owner's away: the fixed parts of the day and important email, no model
+    line and no buttons."""
+    today = now.date()
+    shape = nightly.day_shape(state, today, now.replace(hour=0, minute=0))
+    fixed = [f"{c.title} {to_hhmm(c.start)}–{to_hhmm(c.end)}" for c in shape.fixed]
+    since = datetime.combine(today - timedelta(days=1), OVERNIGHT_FROM, tzinfo=now.tzinfo)
+    important = [e for e in EmailStore(state).since(since) if e.category == "important"]
+    text = catchup.away_brief(today, away, fixed, important)
+    state.set(KEY_LAST, today.isoformat())
+    await notifier.send(text, Space.BRIEFS)
+    return Brief(today, text.splitlines())
 
 
 def due_now(state: State, now: datetime, at: time) -> bool:

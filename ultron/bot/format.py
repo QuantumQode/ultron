@@ -7,28 +7,63 @@ from ultron.features.email_report import ICONS, InboxDigest, who
 from ultron.notify import Space
 from ultron.ops.status import StatusReport, UsageReport
 
-HELP = """\
-Ultron — your personal assistant.
+# Every command, grouped for /help. The same list fills Telegram's / menu (set on startup).
+COMMAND_GROUPS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
+    (
+        "📅 Your day",
+        (
+            ("brief", "This morning's brief now (it also comes by itself)"),
+            ("plan", "Draft a two-day plan (/plan today … for one day)"),
+            ("replan", "Reshuffle the rest of today, e.g. /replan meeting overran"),
+            ("review", "Today's evening review now (it also starts by itself)"),
+            ("weekly", "This week's review now (it also comes on Sunday)"),
+            ("easy", "No call-outs or check-ins for the rest of today"),
+        ),
+    ),
+    (
+        "🔄 Catching up",
+        (
+            ("catchup", "What happened while you were away, then a fresh start"),
+            ("sync", "Check email, sort new notes and update the Board now"),
+            ("inbox", "Summary of the last 24 hours of email"),
+        ),
+    ),
+    (
+        "🧭 Settings",
+        (
+            ("focus", "Show or change your focus, e.g. /focus health 2w"),
+            ("schedule", "Set up or redo your fixed schedule"),
+        ),
+    ),
+    (
+        "🧠 Coaching",
+        (
+            ("reflect", "Talk through your thoughts and life with a coach"),
+            ("done", "Close the Reflect session and write its journal entry"),
+        ),
+    ),
+    (
+        "⚙️ Ultron",
+        (
+            ("status", "Integrations, job health and this chat's ids"),
+            ("usage", "Claude API spend this month"),
+            ("help", "All commands"),
+        ),
+    ),
+)
+COMMANDS: tuple[tuple[str, str], ...] = tuple(c for _, group in COMMAND_GROUPS for c in group)
 
-/status — integrations, job health and this chat's ids
-/usage — Claude API spend this month
-/sync — check email, sort new notes and update the Board now (also runs every hour)
-/inbox — summary of the last 24 hours of email
-/schedule — set up or redo your fixed schedule (work, workouts, sleep, commitments)
-/focus — show or change your focus mode (e.g. /focus health 2w)
-/plan — draft a two-day plan (before 14:00 today + tomorrow; /plan today … for one day)
-/replan — reshuffle the rest of today (e.g. /replan meeting overran, lost an hour)
-/review — run today's evening review now (it starts by itself at 21:00)
-/brief — this morning's brief, now (it arrives by itself at 07:00)
-/weekly — this week's review, now (it comes by itself on Sunday at 19:00)
-/easy — no call-outs or check-ins for the rest of today
-/reflect — talk through your thoughts and life with a coach; /done when finished
-/help — this message
-
-Just write to chat with me. I can look things up, tick off or add to-dos, and remember \
-things about you. Start a message with ! for a more thoughtful answer. After /reflect I'm a \
-thinking partner instead, until /done or 30 minutes of quiet. Your notes still go in your \
-Notion Inbox."""
+HELP = (
+    "Ultron — your personal assistant. Tap / next to the text box for this list any time.\n\n"
+    + "\n\n".join(
+        title + "\n" + "\n".join(f"/{name} — {about}" for name, about in group)
+        for title, group in COMMAND_GROUPS
+    )
+    + "\n\nOr just write to me. I can look things up, tick off or add to-dos, and remember "
+    "things about you. Start a message with ! for a more thoughtful answer. After /reflect "
+    "I'm a thinking partner instead, until /done or 30 minutes of quiet. Your notes still go "
+    "in your Notion Inbox."
+)
 
 SPACE_LABELS = {Space.CHAT: "💬 Chat", Space.REFLECT: "🧠 Reflect", Space.BRIEFS: "📋 Briefs"}
 

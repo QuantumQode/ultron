@@ -16,6 +16,7 @@ log = logging.getLogger(__name__)
 LOGGED = {
     "sendMessage": "Sent",
     "editMessageText": "Edited a message to",
+    "editMessageReplyMarkup": "Changed the buttons on a message",
     "sendDocument": "Sent a file",
     "sendPhoto": "Sent a photo",
     "deleteMessage": "Deleted a message",

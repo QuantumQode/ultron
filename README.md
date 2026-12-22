@@ -139,7 +139,7 @@ docker start ultron
 | Command | What it does |
 |---|---|
 | *(any message)* | Chat with Ultron: ask what's due, tick off or add to-dos ("done with the bedsheets", "remind me to call mum Friday"), ask about email ("did the council reply?"), or say "remember …". Start with `!` for a more thoughtful answer (Sonnet). |
-| `/help` | List commands |
+| `/help` | Every command, grouped. The same list is in Telegram's **/** menu (the button by the text box). |
 | `/status` | Which services are set up, job health, API spend, and this chat's ids |
 | `/usage` | Claude spend this month vs the cap, by purpose |
 | `/sync` | Check email, sort new notes and update the Board now. This also runs by itself every hour while the bot is running. |
@@ -153,6 +153,7 @@ docker start ultron
 | `/brief` | This morning's brief now (it arrives by itself at 07:00) |
 | `/weekly` | This week's review now (it comes by itself on Sunday at 19:00) |
 | `/easy` | No call-outs or check-ins for the rest of today |
+| `/catchup` | Back after time away: one summary since your last message (important email, what's coming up this week, overdue, roadmap stages behind, new to-dos, what got ticked), the buttons cleared from cards that went unanswered, then a fresh start: back to the default focus, drop stale to-dos (with Undo), plan today. `/catchup 5` covers the last 5 days. Free apart from the plan. |
 | `/reflect` | Open a 🧠 Reflect session: talk through your thoughts and life with a coach (Sonnet). Until you close it, your messages go to the coach. A personal message in normal chat also gets a [🧠 Make this a Reflect session] button. |
 | `/done` | Close the Reflect session and write its 📓 journal entry (it also closes after 30 minutes of quiet) |
 
@@ -223,6 +224,8 @@ When something you say (in Reflect or normal chat) points to a lasting change, U
 | 13:00 | **Check-in:** what's done, not ticked, still to come, [👍 On track] [🔁 Replan] (`MIDDAY_CHECKIN=false` turns it off) | free |
 | 21:00 | **Evening review:** ✅ / ◐ / ❌ for each block, one-tap habit ticks, call-outs for things that keep slipping, Tomorrow / Shrink / Drop for misses plus "what got in the way?", then "One line on today?". It's written to 📓 Log, and **planning tomorrow** follows. Unfinished reviews close themselves after 30 minutes. | free (+ planning) |
 | Sun 19:00 | **Weekly review:** completion by day and area, habit streaks, wins, misses, themes, patterns, money out / due soon, then [🎯 Add objectives] [🧭 Use focus] | ~$0.04 |
+
+**Away mode:** after 3 days with no message or tap from you, Ultron goes quiet: the brief shrinks to your fixed schedule and important email plus a pointer to `/catchup` (no Claude call), and the call-outs, the 13:00 check-in and the auto-drafted plan at 21:45 are skipped. Your next message or tap ends it.
 
 Nothing changes without your tap. If Ultron was off at one of these times, Ultron catches up when it starts (the brief until noon, the review and weekly before 22:30).
 

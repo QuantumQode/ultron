@@ -10,9 +10,9 @@
 """
 
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
-from ultron.features import roadmap
+from ultron.features import catchup, roadmap
 from ultron.features.items import Item, ItemStore
 from ultron.features.schedule import PlanStore, block_text
 from ultron.notify import Notifier, Space
@@ -63,8 +63,8 @@ def _touched_recently(state: State, goal: Item, today: date) -> bool:
 
 def callouts(state: State, today: date, limit: int = PER_EVENING) -> list[Callout]:
     """Who to call out tonight, worst first (respecting the cooldown and /easy)."""
-    if is_easy(state, today):
-        return []
+    if is_easy(state, today) or catchup.is_away(state, datetime.now(UTC)):
+        return []  # nobody's reading: they'd only pile up for /catchup to clear
     store = ItemStore(state)
     found: list[tuple[int, Callout]] = []
     v = roadmap.view(state, today)
@@ -178,6 +178,8 @@ async def send_checkin(state: State, notifier: Notifier, now: datetime) -> bool:
     """Once a day, unless /easy is on."""
     today = now.date()
     if is_easy(state, today) or state.get(KEY_CHECKIN) == today.isoformat():
+        return False
+    if catchup.is_away(state, now):
         return False
     state.set(KEY_CHECKIN, today.isoformat())
     text, choices = checkin_text(state, now)
